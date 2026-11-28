@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foot Patrol</title>
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--tx:#1b2430;--mu:#667085;--ac:#0b5cff;--ok:#12a150;--er:#d92d20;--bd:#e0e4ea}
+@media(prefers-color-scheme:dark){:root{--bg:#0f141b;--card:#18202b;--tx:#e8edf3;--mu:#97a3b3;--bd:#2a3442}}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--tx);padding-bottom:70px}
+header{background:var(--ac);color:#fff;padding:14px 16px;font-weight:700;font-size:18px}
+main{padding:12px;max-width:640px;margin:auto}.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-bottom:12px}
+label{display:block;font-size:13px;color:var(--mu);margin:10px 0 4px}input,select{width:100%;padding:12px;font-size:16px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx)}
+button{background:var(--ac);color:#fff;border:0;border-radius:10px;padding:14px;font-size:16px;font-weight:600;width:100%;margin-top:12px}
+button.s{background:var(--bd);color:var(--tx)}button.d{background:var(--er)}button.sm{width:auto;padding:8px 14px;font-size:14px;margin:0}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--bd)}
+nav a{flex:1;text-align:center;padding:16px 4px;color:var(--mu);font-weight:600}nav a.on{color:var(--ac)}
+.msg{padding:10px;border-radius:8px;margin-top:10px;font-weight:600}.msg.ok{background:#12a15022;color:var(--ok)}.msg.er{background:#d92d2022;color:var(--er)}
+.cp{display:flex;gap:8px;padding:8px 0;border-bottom:1px solid var(--bd);font-size:15px}.cp b{min-width:26px}.cp.done{color:var(--ok)}.cp small{margin-left:auto;color:var(--mu)}
+.big{font-size:34px;font-weight:700;text-align:center}.mu{color:var(--mu);font-size:13px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.grid canvas{width:100%;border:1px solid var(--bd);border-radius:8px;background:#fff}
+#scan{position:fixed;inset:0;background:#000;z-index:9;display:none;flex-direction:column}#scan video{flex:1;object-fit:cover;width:100%}#scan button{margin:0;border-radius:0}
+details{border-bottom:1px solid var(--bd);padding:10px 0}summary{font-weight:600}
+</style></head><body>
+<header>Security Foot Patrol</header>
+<main>
+<section id="v-home"></section>
+<section id="v-review" hidden></section>
+<section id="v-qr" hidden></section>
+</main>
+<nav><a id="n-home" class="on">Patrol</a><a id="n-review">Review</a><a id="n-qr">QR Codes</a></nav>
+<div id="scan"><video id="vid" playsinline muted></video><button class="d" id="scx">Cancel</button></div>
+<canvas id="work" hidden></canvas>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script>
+const MIN_MIN=180, KEEP_DAYS=30, KEY='patrol_v1', PFX='PATROL-V1|';
+// CP01..CP20. The final step (21) is CP01 again (Supervisor Office).
+const CP=["Security Supervisor Office","Phase 2 Building 15 ICT Room","Phase 02 Building 08 Lift Lobby","Phase 02 Building 03 Secondary Office","Phase 01 Building 04 Prayer Room","Phase 01 Building 08 Creekside","Phase 04 Car Park Level 05","Phase 04 Building 06 common area","Phase 01 Building 04 Roadside old control Room/BMS Room","Phase 02 Building 03 Secondary Office (2nd)","Phase 02 Building 08 Garbage Room","Phase 02 Building 14 Loading bay","Phase 03 Building 09 Old Choki Dhani floating deck entrance","Phase 03 Building 23 Odoner Creekside","Phase 03 Building 33 Creekside","Phase 03 Building 38 Wokyo Noodles Creekside","Phase 03 Building 42 Souq Side","Phase 03 Building 15","Phase 03 Building 45 lift lobby","Key controller office"];
+const id=i=>'CP'+String(i+1).padStart(2,'0');
+const ROUNDS={Day:["Round 1 (06:00–09:00)","Round 2 (15:00–18:00)"],Night:["Round 1 (18:00–21:00)","Round 2 (03:00–06:00)"]};
+const $=s=>document.querySelector(s), f=t=>new Date(t).toLocaleString(), hm=t=>new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+const dur=ms=>{let m=Math.floor(ms/6e4);return Math.floor(m/60)+'h '+m%60+'m'};
+let db;
+function load(){try{db=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){db={}}
+ db.patrols=(db.patrols||[]).filter(p=>p.start>Date.now()-KEEP_DAYS*864e5);db.active=db.active||null;save()}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){}}
+let note=null;
+function home(){const a=db.active,h=$('#v-home');
+ if(!a){h.innerHTML=`<div class="card"><label>Patrol person name</label><input id="nm" placeholder="Full name" value="${localStorage.getItem('lastname')||''}">
+ <label>Shift</label><select id="sh"><option>Day</option><option>Night</option></select>
+ <label>Round</label><select id="rd"></select>
+ <button id="go">Scan Supervisor Office QR to Start</button>${note?`<div class="msg ${note[0]}">${note[1]}</div>`:''}</div>
+ <p class="mu">Patrol must take at least 3 hours. Scan all 19 checkpoints, then scan the Supervisor Office QR again to finish.</p>`;
+  const fill=()=>$('#rd').innerHTML=ROUNDS[$('#sh').value].map(r=>`<option>${r}</option>`).join('');fill();$('#sh').onchange=fill;
+  $('#go').onclick=()=>{const n=$('#nm').value.trim();if(!n){note=['er','Enter the patrol person name first.'];return home()}
+   localStorage.setItem('lastname',n);db.pending={name:n,shift:$('#sh').value,round:$('#rd').value};open_scan()};
+ }else{const left=a.start+MIN_MIN*6e4-Date.now(),n=Object.keys(a.scans).length-1;
+  h.innerHTML=`<div class="card"><div class="mu">${a.name} · ${a.shift} · ${a.round}</div><div class="mu">Started ${f(a.start)}</div>
+  <div class="big" id="tm"></div><div class="mu" style="text-align:center" id="tl"></div>
+  <button id="sc">Scan QR</button>${note?`<div class="msg ${note[0]}">${note[1]}</div>`:''}</div>
+  <div class="card"><b>Checkpoints <span id="pc"></span></b><div id="cl"></div></div>
+  <button class="d" id="ab">Abort patrol</button>`;
+  $('#sc').onclick=open_scan;$('#ab').onclick=()=>{if(confirm('Abort this patrol? It will be saved as aborted.')){finish('Aborted')}};
+  tick();}
+}
+function tick(){const a=db.active;if(!a||!$('#tm'))return;const el=Date.now()-a.start,left=MIN_MIN*6e4-el;
+ $('#tm').textContent=dur(el)+' elapsed';$('#tl').textContent=left>0?'Can finish at '+hm(a.start+MIN_MIN*6e4):'Minimum time reached';
+ let c=0;$('#cl').innerHTML=CP.slice(1).map((n,i)=>{const t=a.scans[id(i+1)];if(t)c++;return `<div class="cp ${t?'done':''}"><b>${t?'✓':i+2}</b>${n}<small>${t?hm(t):''}</small></div>`}).join('')+`<div class="cp"><b>21</b>Security Supervisor Office (finish)</div>`;
+ $('#pc').textContent=`(${c}/19)`}
+setInterval(tick,1000);
+function finish(status){const a=db.active;a.end=Date.now();a.status=status;db.patrols.push(a);db.active=null;save()}
+function handle(code){const m=code.startsWith(PFX)?code.slice(PFX.length):null,i=m?CP.findIndex((_,k)=>id(k)===m):-1;
+ if(i<0){note=['er','Not a valid patrol QR code.'];return home()}
+ const a=db.active;
+ if(!a){if(i!==0){note=['er','Start by scanning the Supervisor Office QR.'];delete db.pending;return home()}
+  db.active={...db.pending,start:Date.now(),scans:{CP01:Date.now()}};delete db.pending;save();note=['ok','Patrol started.'];return home()}
+ if(i===0){const miss=19-(Object.keys(a.scans).length-1);
+  if(miss>0)note=['er',`${miss} checkpoint(s) still not scanned.`];
+  else if(Date.now()-a.start<MIN_MIN*6e4)note=['er','Too early. Patrol must last 3 hours. You can finish at '+hm(a.start+MIN_MIN*6e4)+'.'];
+  else{finish('Completed');note=['ok','Patrol completed and saved.'];return home()}
+  return home()}
+ if(a.scans[id(i)])note=['er','Already scanned: '+CP[i]];else{a.scans[id(i)]=Date.now();save();note=['ok','Recorded: '+CP[i]]}
+ home()}
+// scanner
+let stream,raf;
+async function open_scan(){try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}});}
+ catch(e){note=['er','Camera not available. Allow camera permission (HTTPS required).'];return home()}
+ $('#scan').style.display='flex';const v=$('#vid');v.srcObject=stream;await v.play();loop()}
+function stop(){cancelAnimationFrame(raf);stream&&stream.getTracks().forEach(t=>t.stop());$('#scan').style.display='none'}
+function loop(){const v=$('#vid'),c=$('#work');if(v.readyState===4){c.width=v.videoWidth;c.height=v.videoHeight;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(v,0,0);
+  const d=x.getImageData(0,0,c.width,c.height),r=jsQR(d.data,c.width,c.height);if(r&&r.data){stop();return handle(r.data)}}
+ raf=requestAnimationFrame(loop)}
+$('#scx').onclick=()=>{stop();delete db.pending;home()};
+// review
+function review(){const p=[...db.patrols].reverse();
+ $('#v-review').innerHTML=`<div class="card"><b>Patrol history</b> <span class="mu">(kept ${KEEP_DAYS} days)</span>${p.length?p.map(x=>`<details><summary>${f(x.start)} — ${x.name} <span class="mu">${x.status}</span></summary>
+ <div class="mu">${x.shift} · ${x.round}<br>End: ${f(x.end)} · Duration ${dur(x.end-x.start)}<br>Checkpoints: ${Object.keys(x.scans).length-1}/19</div>
+ ${CP.slice(1).map((n,i)=>`<div class="cp ${x.scans[id(i+1)]?'done':''}"><b>${x.scans[id(i+1)]?'✓':'✗'}</b>${n}<small>${x.scans[id(i+1)]?hm(x.scans[id(i+1)]):'missed'}</small></div>`).join('')}</details>`).join(''):'<p class="mu">No patrols yet.</p>'}</div>`}
+// QR codes
+function wrap(x,t,w){const out=[];let l='';t.split(' ').forEach(s=>{const n=l?l+' '+s:s;if(x.measureText(n).width>w&&l){out.push(l);l=s}else l=n});out.push(l);return out}
+function qrCanvas(i){const q=qrcode(0,'M');q.addData(PFX+id(i));q.make();const n=q.getModuleCount(),W=640,H=800,cs=Math.floor(560/n),sz=cs*n,off=(W-sz)/2;
+ const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);x.fillStyle='#000';
+ for(let r=0;r<n;r++)for(let k=0;k<n;k++)if(q.isDark(r,k))x.fillRect(off+k*cs,40+r*cs,cs,cs);
+ x.textAlign='center';x.font='bold 34px sans-serif';let y=40+sz+50;x.fillText(id(i)+(i===0?' (START / END)':''),W/2,y);
+ x.font='30px sans-serif';wrap(x,CP[i],W-60).forEach(l=>{y+=40;x.fillText(l,W/2,y)});return c}
+function qrs(){const h=$('#v-qr');if(h.dataset.d)return;h.dataset.d=1;h.innerHTML='<div class="card"><b>Printable QR codes</b><p class="mu">Print and place at each location. CP01 is used for both start and end.</p><button id="all">Download all (PNG)</button></div><div class="grid" id="g"></div>';
+ const g=$('#g');CP.forEach((n,i)=>{const w=document.createElement('div'),c=qrCanvas(i),b=document.createElement('button');b.className='sm';b.textContent='Download '+id(i);
+  const dl=()=>c.toBlob(bl=>{const a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download=id(i)+'.png';a.click()});b.onclick=dl;b.dl=dl;w.append(c,b);g.append(w)});
+ $('#all').onclick=async()=>{for(const b of g.querySelectorAll('button')){b.dl();await new Promise(r=>setTimeout(r,500))}}}
+// nav
+function show(t){['home','review','qr'].forEach(k=>{$('#v-'+k).hidden=k!==t;$('#n-'+k).className=k===t?'on':''});if(t==='home'){note=null;home()}if(t==='review')review();if(t==='qr')qrs()}
+['home','review','qr'].forEach(k=>$('#n-'+k).onclick=()=>show(k));
+load();home();
+</script></body></html>
