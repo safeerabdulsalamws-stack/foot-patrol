@@ -27,7 +27,7 @@ details{border-bottom:1px solid var(--bd);padding:10px 0}summary{font-weight:600
 <section id="v-qr" hidden></section>
 </main>
 <nav><a id="n-home" class="on">Patrol</a><a id="n-review">Review</a><a id="n-qr">QR Codes</a></nav>
-<div id="scan"><video id="vid" playsinline muted></video><button class="d" id="scx">Cancel</button></div>
+<div id="scan"><video id="vid" playsinline muted></video><div id="ss" style="color:#fff;text-align:center;padding:10px;background:#000">Point the camera at a patrol QR code</div><button class="d" id="scx">Cancel</button></div>
 <canvas id="work" hidden></canvas>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
@@ -84,10 +84,17 @@ function handle(code){const m=code.startsWith(PFX)?code.slice(PFX.length):null,i
 let stream,raf;
 async function open_scan(){try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}});}
  catch(e){note=['er','Camera not available. Allow camera permission (HTTPS required).'];return home()}
- $('#scan').style.display='flex';const v=$('#vid');v.srcObject=stream;await v.play();loop()}
-function stop(){cancelAnimationFrame(raf);stream&&stream.getTracks().forEach(t=>t.stop());$('#scan').style.display='none'}
-function loop(){const v=$('#vid'),c=$('#work');if(v.readyState===4){c.width=v.videoWidth;c.height=v.videoHeight;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(v,0,0);
-  const d=x.getImageData(0,0,c.width,c.height),r=jsQR(d.data,c.width,c.height);if(r&&r.data){stop();return handle(r.data)}}
+ $('#scan').style.display='flex';$('#ss').textContent='Point the camera at a patrol QR code';const v=$('#vid');v.srcObject=stream;await v.play();scanning=true;loop()}
+function stop(){scanning=false;cancelAnimationFrame(raf);stream&&stream.getTracks().forEach(t=>t.stop());$('#scan').style.display='none'}
+let det=null,scanning=false;try{if('BarcodeDetector' in window)det=new BarcodeDetector({formats:['qr_code']})}catch(e){}
+async function loop(){if(!scanning)return;const v=$('#vid'),c=$('#work');
+ try{if(v.readyState>=2&&v.videoWidth){const k=Math.min(1,800/v.videoWidth),w=Math.round(v.videoWidth*k),h=Math.round(v.videoHeight*k);c.width=w;c.height=h;
+  const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(v,0,0,w,h);let data=null;
+  if(det){try{const r=await det.detect(c);if(r.length)data=r[0].rawValue}catch(e){}}
+  if(!data&&window.jsQR){const d=x.getImageData(0,0,w,h),r=jsQR(d.data,w,h,{inversionAttempts:'attemptBoth'});if(r)data=r.data}
+  if(!det&&!window.jsQR)$('#ss').textContent='Scanner library missing';
+  if(data){if(data.startsWith(PFX)){stop();return handle(data)}$('#ss').textContent='Not a patrol QR code, keep scanning'}}
+ }catch(e){$('#ss').textContent='Scan error: '+e.message}
  raf=requestAnimationFrame(loop)}
 $('#scx').onclick=()=>{stop();delete db.pending;home()};
 // review
@@ -97,15 +104,22 @@ function review(){const p=[...db.patrols].reverse();
  ${CP.slice(1).map((n,i)=>`<div class="cp ${x.scans[id(i+1)]?'done':''}"><b>${x.scans[id(i+1)]?'✓':'✗'}</b>${n}<small>${x.scans[id(i+1)]?hm(x.scans[id(i+1)]):'missed'}</small></div>`).join('')}</details>`).join(''):'<p class="mu">No patrols yet.</p>'}</div>`}
 // QR codes
 function wrap(x,t,w){const out=[];let l='';t.split(' ').forEach(s=>{const n=l?l+' '+s:s;if(x.measureText(n).width>w&&l){out.push(l);l=s}else l=n});out.push(l);return out}
-function qrCanvas(i){const q=qrcode(0,'M');q.addData(PFX+id(i));q.make();const n=q.getModuleCount(),W=640,H=800,cs=Math.floor(560/n),sz=cs*n,off=(W-sz)/2;
+function qrCanvas(i){const q=qrcode(0,'M');q.addData(PFX+id(i));q.make();const n=q.getModuleCount(),W=640,H=800,cs=Math.floor(480/n),sz=cs*n,off=(W-sz)/2;
  const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);x.fillStyle='#000';
- for(let r=0;r<n;r++)for(let k=0;k<n;k++)if(q.isDark(r,k))x.fillRect(off+k*cs,40+r*cs,cs,cs);
- x.textAlign='center';x.font='bold 34px sans-serif';let y=40+sz+50;x.fillText(id(i)+(i===0?' (START / END)':''),W/2,y);
+ for(let r=0;r<n;r++)for(let k=0;k<n;k++)if(q.isDark(r,k))x.fillRect(off+k*cs,off+r*cs,cs,cs);
+ x.textAlign='center';x.font='bold 34px sans-serif';let y=off+sz+40;x.fillText(id(i)+(i===0?' (START / END)':''),W/2,y);
  x.font='30px sans-serif';wrap(x,CP[i],W-60).forEach(l=>{y+=40;x.fillText(l,W/2,y)});return c}
 function qrs(){const h=$('#v-qr');if(h.dataset.d)return;h.dataset.d=1;h.innerHTML='<div class="card"><b>Printable QR codes</b><p class="mu">Print and place at each location. CP01 is used for both start and end.</p><button id="all">Download all (PNG)</button></div><div class="grid" id="g"></div>';
- const g=$('#g');CP.forEach((n,i)=>{const w=document.createElement('div'),c=qrCanvas(i),b=document.createElement('button');b.className='sm';b.textContent='Download '+id(i);
-  const dl=()=>c.toBlob(bl=>{const a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download=id(i)+'.png';a.click()});b.onclick=dl;b.dl=dl;w.append(c,b);g.append(w)});
- $('#all').onclick=async()=>{for(const b of g.querySelectorAll('button')){b.dl();await new Promise(r=>setTimeout(r,500))}}}
+ const g=$('#g'),all=[];CP.forEach((n,i)=>{const w=document.createElement('div'),c=qrCanvas(i),b=document.createElement('button');b.className='sm';b.textContent='Download '+id(i);
+  all.push([id(i)+'.png',c]);b.onclick=()=>saveFiles([[id(i)+'.png',c]]);w.append(c,b);g.append(w)});
+ $('#all').onclick=()=>saveFiles(all)}
+const isNative=()=>window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform();
+async function saveFiles(list){try{
+ if(isNative()){const P=Capacitor.Plugins,uris=[];
+  for(const [n,c] of list){const r=await P.Filesystem.writeFile({path:n,data:c.toDataURL('image/png').split(',')[1],directory:'CACHE'});uris.push(r.uri)}
+  await P.Share.share({title:'Patrol QR codes',files:uris,dialogTitle:'Save or print QR codes'})
+ }else for(const [n,c] of list){await new Promise(res=>c.toBlob(bl=>{const a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download=n;a.click();res()}));await new Promise(r=>setTimeout(r,500))}
+ }catch(e){if(!/cancel/i.test(e.message||''))alert('Could not save: '+(e.message||e))}}
 // nav
 function show(t){['home','review','qr'].forEach(k=>{$('#v-'+k).hidden=k!==t;$('#n-'+k).className=k===t?'on':''});if(t==='home'){note=null;home()}if(t==='review')review();if(t==='qr')qrs()}
 ['home','review','qr'].forEach(k=>$('#n-'+k).onclick=()=>show(k));
